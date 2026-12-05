@@ -1,12 +1,17 @@
 ---
 name: design-qa
 user-invocable: false
-description: Visual design QA — compare a staging/live web page against its Figma frames (desktop + mobile), find layout/spacing/typography/colour/asset/missing-element mismatches, capture annotated screenshots, and log each bug to a Notion database with Expected (Figma) vs Actual (Staging) screenshots. Use when the user asks to QA, compare, or check a website/staging page against Figma, do design review/pixel check, or report design bugs to Notion.
+description: Visual design QA — compare a staging/live web page against its Figma frames (desktop + mobile), find layout/spacing/typography/colour/background/border/shadow/image/button/missing-element mismatches, review responsive behaviour and UX (hierarchy, readability, navigation, CTAs, layout consistency, usability), capture annotated screenshots, and log each issue to a Notion database with Expected (Figma or UX) vs Actual (Staging). Use when the user asks to QA, compare, or check a website/staging page against Figma, do design review/pixel check/UX review, or report design bugs to Notion.
 ---
 
 # Design QA: Staging vs Figma → Notion
 
 Compare a built page against its Figma design and log each visual mismatch as a Notion entry. Each entry has an **Actual (Staging)** screenshot with the bug outlined in red, followed by an **Expected (Figma)** screenshot.
+
+Every QA covers three areas:
+1. **Visual comparison** against Figma (steps 1–2): typography, spacing, alignment, colours and backgrounds, images, buttons, radius, borders and shadows.
+2. **Responsive review** (step 2, mobile): layout adaptation, text overflow, image behaviour, element positioning, horizontal scroll, button usability. Runs whenever a mobile Figma frame is given.
+3. **UX review** (steps 2b and 2c): interactions, visual hierarchy, readability, navigation, CTAs, layout consistency and usability problems. These are logged as `Improvement` (or `Bug` when something doesn't work), with `Expected (UX)` instead of a Figma image.
 
 ## Requirements
 - **Figma MCP** (official Figma connector): `get_metadata`, `get_screenshot`, `get_variable_defs`. Run `whoami` first to confirm access.
@@ -42,8 +47,8 @@ If the skill is invoked without links (for example a bare `/design-qa`, or "open
 3. Notion target: a link to an existing database, or a page to create one in.
 
 ## Rules (from user feedback, keep them)
-- **Ignore content/copy differences.** Figma uses dummy content. Don't report different text, images, translations, placeholder copy, or video footage. Report only: layout/size/position, spacing, typography (size, weight, line-height), colour vs design tokens, radius/shadow, wrong or broken assets (e.g. wrong logo file), missing or extra UI elements, broken responsive behaviour or horizontal scroll, and interaction problems on hover / focus / open menu (a UX check, not a Figma comparison; see step 2b).
-- Skip differences of 5px or less, and differences caused only by longer real text wrapping.
+- **Ignore content/copy differences.** Figma uses dummy content. Don't report different text, images, translations, placeholder copy, or video footage. Report only: layout/size/position, spacing, alignment, typography (family, size, weight, line-height), colour and background vs design tokens, borders, radius, shadows, image box size / aspect ratio / cropping (the frame, not the picture in it), button size and styling, wrong or broken assets (e.g. wrong logo file), missing or extra UI elements, broken responsive behaviour (overflow, horizontal scroll, small tap targets), interaction problems on hover / focus / open menu (step 2b), and UX review findings (step 2c).
+- Skip differences of 5px or less, and differences caused only by longer real text wrapping. **Wrapping is fine; overflow is not:** text that is cut off, overlaps another element, or sticks out of its container or the viewport is a bug even when real content caused it.
 - Ignore staging-only artefacts such as dev banners (e.g. WPML) and cookie bars.
 - **Verify before you report.** If something looks broken in the built-in browser, such as a video not playing, a grey background, or animations, re-check it in headless Chrome (`capture.mjs`) first. The built-in pane often doesn't render video.
 - Flag uncertain items, e.g. a font weight judged by eye, as "verify with designer".
@@ -69,11 +74,30 @@ If the skill is invoked without links (for example a bare `/design-qa`, or "open
   ```js
   [...document.querySelectorAll('main section, article section')].map(e=>[e.className.split(' ')[0], Math.round(e.getBoundingClientRect().top+scrollY), e.offsetHeight])
   ```
-- **Measure in one go:** per viewport, run ONE script that first scrolls to the bottom and back (so lazy-loaded parts render), then returns JSON for every section and its key children (rect, fontSize, fontWeight, lineHeight, color, padding, borderRadius, filter). Compare from that JSON; only make extra calls to re-check a suspected bug.
-- Measure the real values with `getBoundingClientRect` and `getComputedStyle` (fontSize, fontWeight, lineHeight, color, padding, borderRadius, filter). Don't rely on screenshots for numbers.
-- Check `document.documentElement.scrollWidth === innerWidth` on mobile to catch horizontal scroll.
+- **Measure in one go:** per viewport, run ONE script that first scrolls to the bottom and back (so lazy-loaded parts render), then returns JSON for every section and its key children. Compare from that JSON; only make extra calls to re-check a suspected bug.
+- Measure the real values with `getBoundingClientRect` and `getComputedStyle`. Don't rely on screenshots for numbers. Read at least:
+  - **Text:** `fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `letterSpacing`, `textAlign`, `color`.
+  - **Box:** rect, `padding`, `margin`, `gap`, `backgroundColor`, `backgroundImage`, `borderWidth` / `borderStyle` / `borderColor`, `borderRadius`, `boxShadow`, `filter`, `opacity`.
+  - **Images** (`img`, `picture`, `video`, and elements with a `background-image`): rendered rect, `naturalWidth` / `naturalHeight`, `objectFit`, `objectPosition`, `backgroundSize` / `backgroundPosition`.
+  - **Buttons and links styled as buttons:** rect (height and width), `padding`, `borderRadius`, `border*`, `backgroundColor`, `color`, `fontSize`, `fontWeight`, `boxShadow`.
+- **Visual comparison checklist** (per section, vs Figma `get_metadata` / `get_variable_defs`):
+  - Typography: family, size, weight, line-height (and letter-spacing if Figma sets one).
+  - Spacing: section padding, gaps between items, margins between heading / text / button.
+  - Alignment and positioning: left edges line up with the grid / the element Figma aligns them to; centring; element order.
+  - Colours and backgrounds: text, section backgrounds, card backgrounds, overlays and gradients vs tokens.
+  - Images: box size and **aspect ratio** of the image frame (`rect.width / rect.height` vs the Figma frame), and **cropping**: `objectFit` should be `cover` / `contain` as Figma shows; the image must not be stretched (with `objectFit: fill`, rendered ratio ≠ natural ratio by more than ~3%) or cut in a way that hides the subject. Ignore which picture is used.
+  - Buttons: height, width (or padding), radius, border, fill, text style; all buttons of one style look the same across the page.
+  - Details: border radius, borders, shadows (`boxShadow` vs the Figma effect), dividers, icons.
 - Check for elements present in Figma but missing on staging, e.g. floating buttons, icons and badges.
 - If `scrollTo` doesn't repaint in the built-in browser, do one real `computer` scroll and then take the screenshot.
+
+**Responsive review** (mobile viewport, whenever a mobile Figma frame is given; also do the overflow checks on desktop):
+- **Layout adaptation:** columns stack the way the mobile frame shows; section order and spacing match the mobile frame, not a squeezed desktop layout.
+- **Horizontal scroll:** `document.documentElement.scrollWidth === innerWidth`. If not, find the culprit: elements whose `rect.right > innerWidth + 1` or `rect.left < -1`.
+- **Text overflow:** for text elements, report when `el.scrollWidth > el.clientWidth + 1` or `el.scrollHeight > el.clientHeight + 1` while `overflow` is `hidden` / `clip` (text cut off), when `textOverflow` is `ellipsis` on a heading or button label that Figma shows in full, when a long word or URL sticks out of its container, or when text overlaps a neighbouring element (rects intersect).
+- **Image behaviour:** images fit the viewport width, keep their aspect ratio, aren't stretched or squashed, and the crop on mobile still shows the subject. No image wider than its container.
+- **Element positioning:** nothing off-screen or overlapping (sticky header / floating buttons covering content or each other); fixed elements leave the main CTA visible.
+- **Button usability:** tap targets at least **44×44px** (measure the clickable rect, including padding); at least **8px** between neighbouring tap targets; form inputs with `fontSize` under 16px (iOS zooms in on focus); buttons too wide for the screen or with wrapping labels.
 
 ### 2b. Interaction check: hover, focus, open menu (UX)
 Do this after the static pass, per viewport. Hover is desktop only.
@@ -94,10 +118,29 @@ Do this after the static pass, per viewport. Hover is desktop only.
 
 Type is `Improvement`, or `Bug` when something doesn't work at all (menu won't open or close, page stays locked). These entries have no Figma reference; see steps 4 and 5 for how to log them.
 
+### 2c. UX review
+Do this once per viewport, after 2b, from the JSON you already measured plus a look at the screenshots. **This is a UX check, not a Figma comparison:** it also covers problems that exist in Figma itself. Be selective: report only clear problems a user would notice, backed by a measured value or an obvious visual fact, not taste. Aim for the few that matter most (usually 0–6 per page), not a long list.
+
+- **Visual hierarchy:** each section has one clear heading that is bigger or heavier than its body text; the page's main heading (H1 / hero title) is the most prominent text; headings follow the same scale across sections (no H2 that is smaller than another section's H3); secondary content doesn't compete with primary content.
+- **Content readability:** colour contrast of text against its real background, measured with the WCAG formula — at least **4.5:1** for body text and **3:1** for large text (≥24px, or ≥18.66px bold) and for button / input borders and icons. Walk up the ancestors to find the first non-transparent `backgroundColor`; if the text sits on an image or gradient, judge it from the screenshot and mark "verify with designer". Also flag body text under 14px on mobile (16px recommended), line-height under 1.3× the font size for body text, lines longer than ~90 characters on desktop (`rect.width / (fontSize × 0.5)`), and long centred or justified paragraphs.
+- **Navigation clarity:** the current page is marked in the nav; nav labels are visible (not icon-only without a label or `aria-label`); the logo links home; the mobile menu toggle is easy to find; important nav items aren't hidden only in a hover menu.
+- **CTA visibility and consistency:** the primary CTA is visible in the first screen (above the fold) at both viewports; it stands out from secondary actions (fill vs outline, size, contrast); the same action uses the same button style and label everywhere on the page; no two equally strong CTAs fighting in one section; links look clickable (underline or clear colour difference from body text).
+- **Layout consistency:** content width / container edges are the same across sections; section vertical padding follows one rhythm (flag outliers that differ by more than ~25% from the rest, if Figma doesn't do the same); cards in one row have equal heights and aligned buttons; repeated components (cards, list items) use the same spacing and style.
+- **Potential usability problems:** small tap targets (see responsive review); clickable things that don't look clickable, or non-clickable things that look like buttons; form fields without a visible label (placeholder only); missing feedback (no hover / focus, see 2b); content hidden behind sticky / floating elements; carousels with no visible controls or indicators; important text baked into images.
+
+Contrast helper (paste into the measuring script):
+```js
+const L=c=>{const[r,g,b]=c.match(/[\d.]+/g).slice(0,3).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4});return .2126*r+.7152*g+.0722*b};
+const bgOf=el=>{for(let e=el;e;e=e.parentElement){const b=getComputedStyle(e).backgroundColor;if(!/rgba\(.*,\s*0\)|transparent/.test(b))return b}return 'rgb(255,255,255)'};
+const contrast=el=>{const a=L(getComputedStyle(el).color),b=L(bgOf(el));return +((Math.max(a,b)+.05)/(Math.min(a,b)+.05)).toFixed(2)};
+```
+
+Logging UX review findings: Type `Improvement` (or `Bug` when it blocks the user, e.g. CTA hidden behind another element, text unreadable at under 3:1). Device is where you saw it. Use `### Expected (UX)` with the expected behaviour in plain words, no Figma image. If Figma shows the same problem, add the bullet "Also in Figma, verify with designer".
+
 ### 3. Bug list
 **Name** = one short plain phrase that says what's wrong and where, like a sentence without a full stop, e.g. "Offer card too short", "Title too small in hero", "WhatsApp button missing on mobile". **Never use a colon (:)** or "Section – issue" style in the Name.
 
-For each bug, decide: Name, Page/section, Device (Desktop / Mobile / Both), Type (Bug / Improvement), actual on staging, and expected from Figma. Don't show it for approval; go straight on to screenshots and Notion. For size, spacing and font-size bugs, note the staging value and the Figma value; they go in the Notion body (see the writing rules). For an interaction issue from step 2b, mention the state in the Name, e.g. "Nav links have no hover state", "Search overlay takes keyboard focus when closed"; hover issues are Device `Desktop`, and "expected" is the behaviour a user would expect, not a Figma value.
+For each bug, decide: Name, Page/section, Device (Desktop / Mobile / Both), Type (Bug / Improvement), actual on staging, and expected from Figma. Don't show it for approval; go straight on to screenshots and Notion. For size, spacing and font-size bugs, note the staging value and the Figma value; they go in the Notion body (see the writing rules). For an interaction issue from step 2b, mention the state in the Name, e.g. "Nav links have no hover state", "Search overlay takes keyboard focus when closed"; hover issues are Device `Desktop`, and "expected" is the behaviour a user would expect, not a Figma value. UX review findings from step 2c work the same way, e.g. "Hero text hard to read on photo", "Primary CTA below the fold on mobile", "Two button styles for Book now".
 
 ### 4. Annotated staging screenshots
 Write a spec JSON with one shot per bug and viewport, and run:
@@ -120,6 +163,8 @@ Interaction issues (step 2b): `capture.mjs` only runs JS, so set the state up in
 - **Focus:** a keyboard focus ring can't be shown in headless Chrome (`el.focus()` from a script doesn't trigger `:focus-visible`). Like hover, mark the element in its normal state and put the finding in the label, e.g. `'No visible focus style'`, `'Tab moves focus into this closed panel'`. Use `__box` with some padding rather than `__mark` when the label is about an outline, so the red line doesn't sit on top of it.
 - **Hover:** it can't be shown in headless Chrome. Mark the element in its normal state and put both states in the label, e.g. `'No change on hover'`.
 - These entries have no Figma image. Upload only the staging shot.
+
+UX review findings (step 2c) and responsive issues: mark the element(s) with `__mark` and put the measured value in the label, e.g. `'Contrast 2.8:1 – needs 4.5:1'`, `'Tap target 32×32px – min 44×44px'`, `'Text cut off (overflow hidden)'`. For "CTA below the fold", take a viewport-height shot from the top and use `__box` for where the fold is. UX review entries upload only the staging shot; responsive mismatches against the mobile frame get the Figma image as usual.
 
 ### 5. Notion
 1. `notion-fetch` the database. Use its `collection://` id as `data_source_id` and its **exact** property names and options. Don't add columns without asking. If there's no Severity column, leave severity out.
@@ -162,7 +207,7 @@ Interaction issues (step 2b): `capture.mjs` only runs JS, so set the state up in
    - Short bullet points, not sentences. Use 1–3 bullets per section.
    - Plain words first, e.g. "Title too small", "Text not aligned with the image", "Wrong font", "WhatsApp button missing".
    - **Size bugs must give the size.** When the bug is about a size, spacing/gap, padding or font size, put the staging value in Actual and the **Figma value in Expected**, in px, e.g. "Card 320×520px" / "Card 320×580px", "Gap between cards 16px" / "Gap between cards 24px", "Title 28px" / "Title 36px". Use the Figma value from `get_metadata` or `get_variable_defs`, not a guess.
-   - **Interaction issues (step 2b):** use the heading `### Expected (UX)` instead of `### Expected (Figma)`, with bullets only and no image. Name the state, e.g. "Nav links don't change on hover" / "Visible change on hover, like the buttons", "Tab moves focus into the closed search panel" / "Closed panels are skipped by Tab".
+   - **Interaction issues (step 2b) and UX review findings (step 2c):** use the heading `### Expected (UX)` instead of `### Expected (Figma)`, with bullets only and no image. For 2c give the number where there is one, e.g. "Text contrast 2.8:1" / "Text contrast at least 4.5:1", "Tap target 32×32px" / "Tap target at least 44×44px". For 2b name the state, e.g. "Nav links don't change on hover" / "Visible change on hover, like the buttons", "Tab moves focus into the closed search panel" / "Closed panels are skipped by Tab".
    - Still no hex codes or token names. For colour bugs, use plain words ("Text too light", "Wrong button colour").
    - Example:
      ```
@@ -179,7 +224,7 @@ Interaction issues (step 2b): `capture.mjs` only runs JS, so set the state up in
 
 ### 6. Report back
 If some bugs were skipped as duplicates, say how many and that they're still live in Notion; the rest were newly logged.
-Give a short summary: how many entries were created, grouped by Type/Device; anything that couldn't be verified; and the database link.
+Give a short summary: how many entries were created, grouped by Type/Device and by area (Visual / Responsive / UX); anything that couldn't be verified; and the database link.
 
 ## Default Notion schema (only when creating a new database and the user has none)
 `Name` (title), `Page` (text), `Device` (multi-select: Both / Desktop / Mobile), `Type` (multi-select: Bug / Improvement / Content).
