@@ -20,12 +20,12 @@ In Claude Code, type:
 /design-qa
 ```
 
-A form opens. In the Claude desktop app it appears in the chat; in a terminal, it opens in your browser. Fill in:
+A form opens right in the chat where you called the skill. Only in a terminal, where there's no chat form, it opens in your browser instead. Fill in:
 - Notion database (only the first time; after that it's remembered)
 - Staging page URL
 - Figma frame link, desktop
 - Figma frame link, mobile
 
-Click Start QA. Claude compares each section, shows you the bug list for approval, then creates one Notion entry per bug.
+Click Start QA. Claude compares each section and creates one Notion entry per bug, then shows the form again so you can QA the next page.
 
 The rules it follows (ignore dummy content, entry format and so on) are in `SKILL.md`. Edit that file to change them for your team.

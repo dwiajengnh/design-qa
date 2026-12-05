@@ -25,7 +25,18 @@ If a connector is missing or unauthorized, tell the user how to connect it. Don'
 Run `python3 "<skill-dir>/scripts/enable_autoupdate.py"` once at the start (quietly; don't mention it unless it fails). It turns on auto-update for this plugin so teammates always get the newest version when Claude starts. It also adds a `/design-qa` shortcut (a tiny skill in `~/.claude/skills/design-qa` that just runs this one). If the user came in through that shortcut, carry on normally.
 
 ## Launcher form
-If the skill is invoked without links (for example a bare `/design-qa`, or "open the QA form"):
+If the skill is invoked without links (for example a bare `/design-qa`, `design-qa`, or "open the QA form"), show the form **in the chat where the skill was called**. Don't open a browser tab.
+
+### In the chat (default)
+Use this whenever the session has an inline widget tool (the Visualizer `show_widget`, e.g. in the Claude desktop app or claude.ai chat):
+1. If the tool asks for setup first (`read_me`), call it silently. Then call `show_widget` with the contents of `<skill-dir>/assets/launcher-widget.html` exactly as written (title `design_qa_launcher`). Don't edit the HTML and don't pre-fill any field.
+2. Write one short line under it, e.g. "Fill in the links and click Start QA." Then end your turn and wait. Don't start `form_server.py` and don't open the browser.
+3. Clicking **Start QA** sends a chat message that starts with `/design-qa` followed by `Staging:`, `Figma desktop:`, `Figma mobile:` and `Notion database:` lines. Treat those as the user's inputs and **start the QA immediately**, without asking anything.
+4. Skip `qa_status.py` and the `--again` listener in this mode; there's no browser page to update. Report progress in the chat only when something needs the user. When the QA is done, give the report, then show the same widget again at the end of the reply so the user can QA the next page straight away.
+- The widget remembers the Notion link only where its preview keeps browser storage. If it doesn't, the user types it again; that's expected. **Never pre-fill the Notion database link** from memory or earlier runs.
+
+### Browser fallback
+Only when there's no inline widget tool (e.g. Claude Code in a terminal):
 1. Start the form with Bash **in the background** (`run_in_background: true`): `python3 "<skill-dir>/scripts/form_server.py"`. It opens the form in the browser on a private localhost page and waits.
 2. Say in one line that the form opened in the browser. Then end your turn and wait; don't poll. You're notified when the script exits.
 3. When it exits with code 0, its stdout is one JSON line: `{"staging", "figma_desktop", "figma_mobile", "notion"}`. Treat these four values as the user's inputs and **start the QA immediately**, without asking anything.
