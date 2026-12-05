@@ -20,7 +20,7 @@ In Claude Code, type:
 /design-qa
 ```
 
-A form opens right in the chat where you called the skill. Only in a terminal, where there's no chat form, it opens in your browser instead. Fill in:
+A form opens in Claude's built-in browser panel beside the chat (Claude desktop app), and shows the QA progress there. Where that isn't available it opens in the chat itself; only in a terminal does it open in your browser. Fill in:
 - Notion database (only the first time; after that it's remembered)
 - Staging page URL
 - Figma frame link, desktop
