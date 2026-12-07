@@ -73,6 +73,7 @@ Only when neither option above works (e.g. Claude Code in a terminal):
 - **Verify before you report.** If something looks broken in the built-in browser, such as a video not playing, a grey background, or animations, re-check it in headless Chrome (`capture.mjs`) first. The built-in pane often doesn't render video.
 - Flag uncertain items, e.g. a font weight judged by eye, as "verify with designer".
 - **Every Start QA is a full, fresh QA.** Never skip checking or logging because of an earlier run: not because of earlier results in this conversation, not because of memory, and not because "nothing changed on staging". Always re-check Figma and staging.
+- **Same page, same bugs.** Re-running the QA on a page must find at least every bug found before that is still on staging. Use the bug history (step 2.0 and step 3): every saved bug is re-measured each run, and if it still reproduces it goes in the bug list again **with the same Name**. A saved bug is left out only if the new measurement shows it's fixed on staging (say so in the report), or a rule below now excludes it.
 - **Duplicates are decided by Notion as it is now, nothing else.** Right before writing, query the database (`notion-query-data-sources`, or `notion-fetch`) for live entries whose staging URL column (`Page URL` or `Page`) is this staging URL. Skip a bug only if a live entry with the same problem is in that result. Bugs whose entries were deleted or moved to trash are NOT in Notion anymore, so log them again. Never say "the bugs already in Notion still apply" without having just queried Notion.
 - **Don't ask for approval.** Write every bug straight to Notion; don't show the bug list first and don't wait for an OK.
 - Never delete Notion pages or databases unless the user asks. Auto mode may block deletes; if so, tell the user.
@@ -89,12 +90,15 @@ Only when neither option above works (e.g. Claude Code in a terminal):
   - To get an exact colour from Figma pixels, use `python3 -I scripts/png_tools.py color img.png x0,y0,x1,y1`. It returns the darkest pixel, which is the text colour on a light background.
 
 ### 2. Staging: walk the page at the same viewports
+**2.0 Bug history first.** Run `python3 "<skill-dir>/scripts/bug_history.py" list "<staging url>"`. Each saved bug has a `check` (what to measure and the expected value). Re-measure **every** one of them during this step (fold the checks into the measuring script), whatever Notion currently holds. Still wrong → it's on this run's bug list with the same Name, Device and Type. Now correct → leave it out and list it as "fixed on staging" in the report.
+
+- **Fixed coverage (every run, every viewport), so results don't depend on what catches the eye:** the header, every section in `main`, any forms, and the **footer**. In the measuring script, collect the computed `fontFamily` + `fontWeight` + `fontSize` of **every** visible text element (headings, paragraphs, labels, links, buttons, list items, footer titles and links, form labels and inputs), grouped by unique style, and compare each group against the Figma type tokens (wrong family, e.g. Lato where Figma uses Raleway; weight 700 where Figma says SemiBold 600). Also read: text-column and image widths / left edges per section vs Figma (narrow or shifted columns), the order of image vs text on mobile vs the mobile frame, `textDecorationLine` of inline links vs Figma, form label weight and required-marker contrast, and floating elements (WhatsApp, back-to-top) vs Figma.
 - Desktop is 1440×900. Mobile is 390×844 (or whatever the Figma frame width is). Reset the browser viewport when you're done.
 - List the sections with their top/height, then compare them one by one against the Figma sections:
   ```js
   [...document.querySelectorAll('main section, article section')].map(e=>[e.className.split(' ')[0], Math.round(e.getBoundingClientRect().top+scrollY), e.offsetHeight])
   ```
-- **Numbers first, images only for suspects (speed rule).** Find problems from the measured JSON vs `get_metadata` / `get_variable_defs`, not by looking at pictures. Don't cut the staging page or the Figma frame into slices to compare them by eye, and don't open every section image. Open an image (Figma section or staging view) **only for a section the numbers flag as suspect**, or for a thing numbers can't judge (e.g. a wrong icon or logo, text on a photo). Budget: about **8 images per viewport** for this whole step (2, 2b and 2c together); go over it only to confirm a specific suspected bug.
+- **Numbers first, images only for suspects (speed rule).** Find problems from the measured JSON vs `get_metadata` / `get_variable_defs`, not by looking at pictures. Don't cut the staging page or the Figma frame into slices to compare them by eye, and don't open every section image. Open an image (Figma section or staging view) **only for a section the numbers flag as suspect**, or for a thing numbers can't judge (e.g. a wrong icon or logo, text on a photo). Budget: about **8 images per viewport** for this whole step (2, 2b and 2c together); go over it only to confirm a specific suspected bug. The budget limits images only, never the measuring: the fixed coverage above and the bug-history checks always run in full.
 - **Measure in one go:** per viewport, run ONE script that first scrolls to the bottom and back (so lazy-loaded parts render), then returns JSON for every section and its key children. Compare from that JSON; only make extra calls to re-check a suspected bug.
 - Measure the real values with `getBoundingClientRect` and `getComputedStyle`. Don't rely on screenshots for numbers. Read at least:
   - **Text:** `fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `letterSpacing`, `textAlign`, `color`.
@@ -159,6 +163,8 @@ Logging UX review findings: Type `Improvement` (or `Bug` when it blocks the user
 
 ### 3. Bug list
 **Name** = one short plain phrase that says what's wrong and where, like a sentence without a full stop, e.g. "Offer card too short", "Title too small in hero", "WhatsApp button missing on mobile". **Never use a colon (:)** or "Section – issue" style in the Name.
+
+Start from the bug-history bugs that still reproduce (same Names), then add the new ones. Save the full list straight away, before Notion: write it to `<scratch>/bugs.json` as a list of `{"name","device","type","section","check","actual","expected"}` (`check` = how to re-measure it, e.g. `"footer .widget-title fontFamily = Raleway"`, `"header search button rect ≥ 44×44"`) and run `python3 "<skill-dir>/scripts/bug_history.py" add "<staging url>" <scratch>/bugs.json`. Only if the user says a bug is wrong, forget it with `bug_history.py drop "<staging url>" "<name>"`.
 
 For each bug, decide: Name, Page/section, Device (Desktop / Mobile / Both), Type (Bug / Improvement), actual on staging, and expected from Figma. Don't show it for approval; go straight on to screenshots and Notion. For size, spacing and font-size bugs, note the staging value and the Figma value; they go in the Notion body (see the writing rules). For an interaction issue from step 2b, mention the state in the Name, e.g. "Nav links have no hover state", "Mobile menu can't be closed"; hover issues are Device `Desktop`, and "expected" is the behaviour a user would expect, not a Figma value. UX review findings from step 2c work the same way, e.g. "Hero text hard to read on photo", "Primary CTA below the fold on mobile", "Two button styles for Book now".
 
@@ -242,7 +248,7 @@ UX review findings (step 2c) and responsive issues: mark the element(s) with `__
 5. Re-fetch one page to confirm the images rendered (they show as `notion-file-block://...`). If there's a `Both` entry, re-fetch that one and check it has 4 images.
 
 ### 6. Report back
-If some bugs were skipped as duplicates, say how many and that they're still live in Notion; the rest were newly logged.
+If some bugs were skipped as duplicates, say how many and that they're still live in Notion; the rest were newly logged. If bug-history bugs were left out because they're fixed on staging, name them.
 Give a short summary: how many entries were created, grouped by Type/Device and by area (Visual / Responsive / UX); anything that couldn't be verified; and the database link.
 
 ## Default Notion schema (only when creating a new database and the user has none)
