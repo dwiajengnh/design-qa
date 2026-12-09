@@ -44,28 +44,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const chrome = spawn(CHROME, [
   '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'dqa-'))}`,
-  '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', '--no-first-run', 'about:blank',
+  '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', '--no-first-run',
+  // Parallel tabs: keep background tabs rendering and running timers like the front tab.
+  '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank',
 ], { stdio: 'ignore' });
 
 let targets;
 for (let i = 0; i < 75 && !targets; i++) {
   try { targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); } catch { await sleep(200); }
 }
-const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
-await new Promise((r) => ws.addEventListener('open', r));
-let id = 0; const pending = new Map(); const listeners = [];
-ws.addEventListener('message', (ev) => {
-  const m = JSON.parse(ev.data);
-  if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else listeners.forEach((l) => l(m));
-});
-const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-const evaluate = async (expr) => {
-  const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
-  if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || JSON.stringify(r.result.exceptionDetails));
-  return r.result.result.value;
-};
-const loadEvent = () => new Promise((r) => { const l = (m) => { if (m.method === 'Page.loadEventFired') { listeners.splice(listeners.indexOf(l), 1); r(); } }; listeners.push(l); });
-await send('Page.enable');
+// One CDP connection per tab, so several shots can run at the same time.
+async function openTab() {
+  const t = await (await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, { method: 'PUT' })).json();
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener('open', r));
+  let id = 0; const pending = new Map(); const listeners = [];
+  ws.addEventListener('message', (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else listeners.forEach((l) => l(m));
+  });
+  const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  const evaluate = async (expr) => {
+    const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+    if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || JSON.stringify(r.result.exceptionDetails));
+    return r.result.result.value;
+  };
+  const loadEvent = () => new Promise((r) => { const l = (m) => { if (m.method === 'Page.loadEventFired') { listeners.splice(listeners.indexOf(l), 1); r(); } }; listeners.push(l); });
+  await send('Page.enable');
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await send('Page.setWebLifecycleState', { state: 'active' });
+  return { send, evaluate, loadEvent, close: () => ws.close() };
+}
 
 const VIEWPORTS = { desktop: { width: 1440, height: 900, dpr: 1, mobile: false }, mobile: { width: 390, height: 844, dpr: 2, mobile: true } };
 
@@ -80,7 +89,8 @@ window.__abs=(el,pad=24)=>{const r=el.getBoundingClientRect();return {x:Math.max
 window.__hideHeader=()=>{document.querySelectorAll('header').forEach(h=>{const p=getComputedStyle(h).position;if(p==='fixed'||p==='sticky')h.style.visibility='hidden';});};
 `;
 
-for (const shot of spec.shots) {
+async function runShot(tab, shot) {
+  const { send, evaluate, loadEvent } = tab;
   const vp = typeof shot.viewport === 'object' ? shot.viewport : VIEWPORTS[shot.viewport || 'desktop'];
   await send('Emulation.setDeviceMetricsOverride', { width: vp.width, height: vp.height, deviceScaleFactor: vp.dpr ?? 1, mobile: !!vp.mobile });
   const loaded = loadEvent();
@@ -94,12 +104,23 @@ for (const shot of spec.shots) {
   try {
     const clip = await evaluate(shot.script);
     await sleep(400);
+    // Sanity check instead of opening every image: labels and marks must sit inside the clip.
+    const outside = await evaluate(`(()=>{return [...document.querySelectorAll('div')].filter(d=>d.style.zIndex>=2147483646).map(d=>{const r=d.getBoundingClientRect();return [r.left+scrollX,r.top+scrollY,r.width,r.height]})})()`);
+    const warn = outside.filter(([x, y, w, h]) => x < clip.x - 1 || y < clip.y - 1 || x + w > clip.x + clip.w + 1 || y + h > clip.y + clip.h + 1).length;
     const img = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: clip.x, y: clip.y, width: clip.w, height: clip.h, scale: 1 } });
     const out = join(spec.outDir, `staging_${shot.key}.png`);
     writeFileSync(out, Buffer.from(img.result.data, 'base64'));
-    console.log(`ok   ${shot.key} -> ${out}`);
+    console.log(`${warn ? 'CHECK' : 'ok   '} ${shot.key} -> ${out}${warn ? `  (${warn} mark/label outside the shot: open it)` : ''}${outside.length ? '' : '  (no mark drawn: open it)'}`);
   } catch (e) {
     console.log(`FAIL ${shot.key}: ${e.message.split('\n')[0]}`);
   }
 }
-ws.close(); chrome.kill();
+
+const queue = [...spec.shots];
+const workers = Array.from({ length: Math.min(Number(process.env.QA_PARALLEL) || 4, queue.length) }, async () => {
+  const tab = await openTab();
+  while (queue.length) await runShot(tab, queue.shift());
+  tab.close();
+});
+await Promise.all(workers);
+chrome.kill();

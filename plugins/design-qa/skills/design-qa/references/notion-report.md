@@ -10,6 +10,8 @@ Start from the bug-history bugs that still reproduce (same Names), then add the 
 For each bug, decide: Name, Page/section, Device (Desktop / Mobile / Both), Type (Bug / Improvement), actual on staging, and expected from Figma. Don't show it for approval; go straight on to screenshots and Notion. For size, spacing and font-size bugs, note the staging value and the Figma value; they go in the Notion body (see the writing rules).
 
 ### 4. Annotated staging screenshots
+**Overlap to save time:** start `capture.mjs` with Bash in the background (`run_in_background: true`), and while it runs, fetch the Figma images and do Notion steps 5.1–5.2 (fetch the database, create the pages) and request the file uploads. Upload once the shots are done.
+
 Write a spec JSON with one shot per bug and viewport, and run:
 ```bash
 node <skill-dir>/scripts/capture.mjs <scratch>/spec.json
@@ -23,7 +25,7 @@ The helpers available in each shot's `script` are documented at the top of `capt
 
 **Device = Both needs two of everything.** For every bug or improvement marked `Both`, capture TWO staging shots (one with `"viewport": "desktop"`, one with `"viewport": "mobile"`, each with its own label and measurements) and prepare TWO Figma images (the matching section from the desktop frame AND from the mobile frame). Never log a `Both` entry with only desktop images. `Desktop` bugs get desktop images only; `Mobile` bugs get mobile images only.
 
-Put the measured numbers in the label, e.g. `'Card height 520px – Figma 580px'`. Open each output PNG and check it before uploading. Pair each staging shot with the matching Figma section image; crop that with `png_tools.py crop` if the section image covers more than one area.
+Put the measured numbers in the label, e.g. `'Card height 520px – Figma 580px'`. `capture.mjs` takes the shots in parallel tabs and checks each one: open only the shots it prints as `CHECK` (a mark or label falls outside the shot) or `FAIL`, fix their script, and re-run just those. Don't open the `ok` shots. Pair each staging shot with the matching Figma section image; crop that with `png_tools.py crop` if the section image covers more than one area.
 
 Responsive visual mismatches: mark the affected element with `__mark` and include the measured value in the label. Capture mobile and desktop evidence as needed, pairing each staging shot with the matching Figma frame.
 
