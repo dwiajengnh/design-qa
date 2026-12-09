@@ -28,4 +28,4 @@ A form opens in Claude's built-in browser panel beside the chat (Claude desktop 
 
 Click Start QA. Claude compares each section and creates one Notion entry per bug, then shows the form again so you can QA the next page.
 
-The rules it follows (ignore dummy content, entry format and so on) are in `SKILL.md`. Edit that file to change them for your team.
+The workflow entry point is `SKILL.md`. Detailed launcher, QA rules, measurement, and Notion reporting guidance is in `references/`.
