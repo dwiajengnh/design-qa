@@ -10,6 +10,8 @@ In Claude Code:
 
 Update later with `/plugin marketplace update kesato-plugins`.
 
+To install the skill by itself, copy the complete `plugins/design-qa/skills/design-qa/` folder to `~/.claude/skills/design-qa/` for all projects, or `<project>/.claude/skills/design-qa/` for one project. Keep `SKILL.md`, `references/`, `scripts/`, `assets/`, and `form.html` together.
+
 ## design-qa
 Compares a staging page with its Figma frames (desktop and mobile) and logs each issue to a Notion database, with an Actual (Staging) and an Expected (Figma) screenshot. Each QA covers a visual comparison (typography, spacing, alignment, colours, images, buttons, radius, shadows), a responsive review (layout, text overflow, images, horizontal scroll, tap targets) and a UX review (hierarchy, readability and contrast, navigation, CTAs, layout consistency, usability), logged with an Expected (UX) note instead of a Figma image.
 
@@ -21,4 +23,4 @@ Compares a staging page with its Figma frames (desktop and mobile) and logs each
 - python3 and curl
 - Access to your team's Notion QA database
 
-The rules (ignore dummy content, entry format, and so on) are in `plugins/design-qa/skills/design-qa/SKILL.md`.
+The workflow starts in `plugins/design-qa/skills/design-qa/SKILL.md`; detailed launcher, QA rules, measurement, and reporting guidance is in its `references/` folder.
