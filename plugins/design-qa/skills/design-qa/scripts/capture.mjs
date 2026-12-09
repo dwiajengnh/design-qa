@@ -9,6 +9,9 @@
 //   "outDir": "/abs/path/shots",
 //   "hideSelectors": ["#wpml-banner"],          // optional: hidden on every shot (dev banners, cookie bars)
 //   "shots": [
+//     // Figma image with red boxes (output <outDir>/figma_<key>.png). x/y/w/h are Figma px relative to the image;
+//     // "scale" = image px per Figma px (default 1).
+//     {"key":"pad","figma":{"image":"/abs/s05.png","boxes":[{"x":16,"y":616,"w":358,"h":80,"label":"Bottom padding 80px"}]}},
 //     {
 //       "key": "slider-height",                   // output: <outDir>/staging_<key>.png
 //       "viewport": "desktop",                    // "desktop" (1440x900) | "mobile" (390x844 @2x) | {"width":..,"height":..,"dpr":..,"mobile":bool}
@@ -79,7 +82,7 @@ async function openTab() {
 const VIEWPORTS = { desktop: { width: 1440, height: 900, dpr: 1, mobile: false }, mobile: { width: 390, height: 844, dpr: 2, mobile: true } };
 
 const HELPERS = `
-window.__label=(text,x,y)=>{const t=document.createElement('div');t.textContent=text;Object.assign(t.style,{position:'absolute',left:x+'px',top:y+'px',background:'#FF1F1F',color:'#fff',font:'600 14px/1 Arial,sans-serif',padding:'7px 10px',borderRadius:'4px',zIndex:2147483647,whiteSpace:'nowrap'});document.body.appendChild(t);};
+window.__label=(text,x,y)=>{const t=document.createElement('div');t.textContent=text;Object.assign(t.style,{position:'absolute',left:x+'px',top:y+'px',background:'#FF1F1F',color:'#fff',font:'600 14px/1 Arial,sans-serif',padding:'7px 10px',borderRadius:'4px',zIndex:2147483647,whiteSpace:'nowrap'});document.body.appendChild(t);const mx=document.documentElement.clientWidth-t.offsetWidth-4;if(x>mx)t.style.left=Math.max(4,mx)+'px';if(y<4)t.style.top='4px';};
 window.__mark=(el,label,pos)=>{const r=el.getBoundingClientRect();const b=document.createElement('div');
  Object.assign(b.style,{position:'absolute',left:(r.left+scrollX-4)+'px',top:(r.top+scrollY-4)+'px',width:(r.width+8)+'px',height:(r.height+8)+'px',border:'3px solid #FF1F1F',borderRadius:'6px',zIndex:2147483646,pointerEvents:'none',boxSizing:'border-box'});
  document.body.appendChild(b); if(label) __label(label, r.left+scrollX-4, pos==='below'?(r.bottom+scrollY+8):(r.top+scrollY-34)); return r;};
@@ -89,8 +92,29 @@ window.__abs=(el,pad=24)=>{const r=el.getBoundingClientRect();return {x:Math.max
 window.__hideHeader=()=>{document.querySelectorAll('header').forEach(h=>{const p=getComputedStyle(h).position;if(p==='fixed'||p==='sticky')h.style.visibility='hidden';});};
 `;
 
+async function runFigma(tab, shot) {
+  // Annotate a Figma PNG: red boxes at Figma coordinates (relative to the image), same style as staging marks.
+  const { send, evaluate, loadEvent } = tab;
+  const f = shot.figma, buf = readFileSync(f.image);
+  const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20), sc = f.scale || 1;
+  const html = join(mkdtempSync(join(tmpdir(), 'dqa-fig-')), 'f.html');
+  writeFileSync(html, `<!doctype html><html><body style="margin:0;background:#fff"><img src="file://${f.image}" style="display:block;width:${w}px;height:${h}px"></body></html>`);
+  await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.min(h, 4000), deviceScaleFactor: 1, mobile: false });
+  const loaded = loadEvent();
+  await send('Page.navigate', { url: 'file://' + html });
+  await loaded;
+  await evaluate(HELPERS);
+  const boxes = (f.boxes || []).map((b) => { const x = Math.max(4, b.x * sc), y = Math.max(4, b.y * sc); return { x, y, w: Math.min(b.x * sc + b.w * sc, w - 4) - x, h: Math.min(b.y * sc + b.h * sc, h - 4) - y, label: b.label || '', dashed: !!b.dashed }; });
+  await evaluate(`(${JSON.stringify(boxes)}).forEach(b=>{const d=document.createElement('div');Object.assign(d.style,{position:'absolute',left:(b.x-4)+'px',top:(b.y-4)+'px',width:(b.w+8)+'px',height:(b.h+8)+'px',border:'3px '+(b.dashed?'dashed':'solid')+' #FF1F1F',borderRadius:'6px',zIndex:2147483646,boxSizing:'border-box'});document.body.appendChild(d);if(b.label)__label(b.label,b.x-4,b.y-38<4?b.y+b.h+10:b.y-38);})`);
+  const img = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height: h, scale: 1 } });
+  const out = join(spec.outDir, `figma_${shot.key}.png`);
+  writeFileSync(out, Buffer.from(img.result.data, 'base64'));
+  console.log(`ok    ${shot.key} -> ${out}`);
+}
+
 async function runShot(tab, shot) {
   const { send, evaluate, loadEvent } = tab;
+  if (shot.figma) { try { return await runFigma(tab, shot); } catch (e) { return console.log(`FAIL ${shot.key}: ${e.message.split('\n')[0]}`); } }
   const vp = typeof shot.viewport === 'object' ? shot.viewport : VIEWPORTS[shot.viewport || 'desktop'];
   await send('Emulation.setDeviceMetricsOverride', { width: vp.width, height: vp.height, deviceScaleFactor: vp.dpr ?? 1, mobile: !!vp.mobile });
   const loaded = loadEvent();

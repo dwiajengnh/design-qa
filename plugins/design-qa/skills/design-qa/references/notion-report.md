@@ -27,6 +27,8 @@ The helpers available in each shot's `script` are documented at the top of `capt
 
 Put the measured numbers in the label, e.g. `'Card height 520px – Figma 580px'`. `capture.mjs` takes the shots in parallel tabs and checks each one: open only the shots it prints as `CHECK` (a mark or label falls outside the shot) or `FAIL`, fix their script, and re-run just those. Don't open the `ok` shots. Pair each staging shot with the matching Figma section image; crop that with `png_tools.py crop` if the section image covers more than one area.
 
+**Mark the Figma image too, like the staging shot.** Every Figma image that goes into Notion gets a red box around the same element (or area) and a label with the Figma value, e.g. `Card 320×400px`, `Bottom padding 80px`, `Raleway SemiBold 18px`, `WhatsApp button 48×48px`. Add it as a shot in the same spec (it runs in parallel with the staging shots): `{"key":"<bug>_m","figma":{"image":"<abs path to the cropped Figma PNG>","boxes":[{"x":16,"y":216,"w":320,"h":400,"label":"Card 320×400px"}]}}`. x/y/w/h are the element's Figma position **relative to that image** (from `get_metadata`: node x/y minus the crop's top-left); set `"scale"` when the image isn't 1 image px per Figma px. For a spacing bug, box the gap itself. Upload the output `figma_<key>.png`, not the plain crop.
+
 Responsive visual mismatches: mark the affected element with `__mark` and include the measured value in the label. Capture mobile and desktop evidence as needed, pairing each staging shot with the matching Figma frame.
 
 ### 5. Notion
