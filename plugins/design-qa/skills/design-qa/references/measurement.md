@@ -48,5 +48,5 @@ Detailed workflow for reading the Figma source, measuring staging, checking visu
 - **Text overflow:** for text elements, report when `el.scrollWidth > el.clientWidth + 1` or `el.scrollHeight > el.clientHeight + 1` while `overflow` is `hidden` / `clip` (text cut off), when `textOverflow` is `ellipsis` on a heading or button label that Figma shows in full, when a long word or URL sticks out of its container, or when text overlaps a neighbouring element (rects intersect).
 - **Image behaviour:** images fit the viewport width, keep their aspect ratio, aren't stretched or squashed, and the crop on mobile still shows the subject. No image wider than its container.
 - **Element positioning:** nothing off-screen or overlapping (sticky header / floating buttons covering content or each other); fixed elements leave the main CTA visible.
-- **Button usability:** tap targets at least **44×44px** (measure the clickable rect, including padding); at least **8px** between neighbouring tap targets; form inputs with `fontSize` under 16px (iOS zooms in on focus); buttons too wide for the screen or with wrapping labels.
+- **Button usability:** buttons too wide for the screen or with wrapping labels. **Don't check or report tap-target size (44×44px) or input font size (16px)**; the user removed those checks.
 
