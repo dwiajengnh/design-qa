@@ -12,7 +12,7 @@ Detailed workflow for reading the Figma source, measuring staging, checking visu
 ### 2. Staging: one script run, not the browser pane
 **Time budget: the whole QA should take about 3–4 minutes.** Every tool round costs model time, so the run is built from a few big parallel rounds. Don't walk the staging page in the built-in browser; don't resize the pane, scroll it or take pane screenshots. Use the pane only for the launcher form.
 
-**Round 1, one message, all in parallel:** `bug_history.py list`, `get_metadata` for both frames, `get_variable_defs`, `get_screenshot` of the **whole** desktop frame (`maxDimension` 3400; a downscaled image is fine here) and the whole mobile frame (`maxDimension` = frame height), and `notion-fetch` of the database.
+**Round 1, one message, all in parallel:** `bug_history.py list`, `get_metadata` for both frames, `get_variable_defs`, `get_screenshot` of the **whole** desktop frame (`maxDimension` 3400; a downscaled image is fine here) and the whole mobile frame (`maxDimension` = frame height), `notion-fetch` of the database, and the Notion duplicate check (`notion-query-data-sources` for live rows with this staging URL). If tools are deferred, load every tool the run needs (Figma, Notion query/create-pages/create-file-upload) in ONE `ToolSearch` before this round.
 
 **Round 2, one Bash call:** curl both Figma images into `<scratch>/fig/`, write `<scratch>/run.json`, and run `node "<skill-dir>/scripts/qa_run.mjs" <scratch>/run.json` (about 10–20 s). Its header documents run.json:
 - `checks` = the bug-history checks (2.0), as `{"<name>": "<JS expression>"}`.

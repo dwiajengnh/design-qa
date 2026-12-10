@@ -126,10 +126,18 @@ async function runShot(tab, shot) {
   await evaluate(HELPERS);
   for (const sel of spec.hideSelectors || []) await evaluate(`document.querySelectorAll(${JSON.stringify(sel)}).forEach(e=>e.style.display='none')`);
   try {
-    const clip = await evaluate(shot.script);
+    let clip = await evaluate(shot.script);
     await sleep(400);
     // Sanity check instead of opening every image: labels and marks must sit inside the clip.
     const outside = await evaluate(`(()=>{return [...document.querySelectorAll('div')].filter(d=>d.style.zIndex>=2147483646).map(d=>{const r=d.getBoundingClientRect();return [r.left+scrollX,r.top+scrollY,r.width,r.height]})})()`);
+    // Grow the clip so every mark and label is inside it (no re-shoot round for a clipped label).
+    const pw = await evaluate('document.documentElement.scrollWidth');
+    for (const o of outside) { const r = Math.min(pw, o[0] + o[2]); o[0] = Math.max(0, o[0]); o[2] = r - o[0]; }
+    if (outside.length) {
+      const x0 = Math.max(0, Math.min(clip.x, ...outside.map((o) => o[0] - 8))), y0 = Math.max(0, Math.min(clip.y, ...outside.map((o) => o[1] - 8)));
+      const x1 = Math.min(pw, Math.max(clip.x + clip.w, ...outside.map((o) => o[0] + o[2] + 8))), y1 = Math.max(clip.y + clip.h, ...outside.map((o) => o[1] + o[3] + 8));
+      clip = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
     const warn = outside.filter(([x, y, w, h]) => x < clip.x - 1 || y < clip.y - 1 || x + w > clip.x + clip.w + 1 || y + h > clip.y + clip.h + 1).length;
     const img = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: clip.x, y: clip.y, width: clip.w, height: clip.h, scale: 1 } });
     const out = join(spec.outDir, `staging_${shot.key}.png`);

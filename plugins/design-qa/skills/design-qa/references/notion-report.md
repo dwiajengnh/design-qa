@@ -10,7 +10,7 @@ Start from the bug-history bugs that still reproduce (same Names), then add the 
 For each bug, decide: Name, Page/section, Device (Desktop / Mobile / Both), Type (Bug / Improvement), actual on staging, and expected from Figma. Don't show it for approval; go straight on to screenshots and Notion. For size, spacing and font-size bugs, note the staging value and the Figma value; they go in the Notion body (see the writing rules).
 
 ### 4. Annotated staging screenshots
-**Overlap to save time:** start `capture.mjs` with Bash in the background (`run_in_background: true`), and while it runs, fetch the Figma images and do Notion steps 5.1–5.2 (fetch the database, create the pages) and request the file uploads. Upload once the shots are done.
+**One Bash call for steps 3–4 (no extra rounds):** in the same command, write `bugs.json`, run `bug_history.py add`, crop the Figma evidence images (`png_tools.py crop`), write `spec.json` (staging shots AND `figma` shots), and run `capture.mjs` in the foreground (about 15–30 s). `capture.mjs` grows each shot so every mark and label fits, so there's no fix-and-reshoot round. Don't open `ok` shots and don't "spot-check" images; open a shot only if it prints `CHECK` or `FAIL`.
 
 Write a spec JSON with one shot per bug and viewport, and run:
 ```bash
@@ -25,7 +25,7 @@ The helpers available in each shot's `script` are documented at the top of `capt
 
 **Device = Both needs two of everything.** For every bug or improvement marked `Both`, capture TWO staging shots (one with `"viewport": "desktop"`, one with `"viewport": "mobile"`, each with its own label and measurements) and prepare TWO Figma images (the matching section from the desktop frame AND from the mobile frame). Never log a `Both` entry with only desktop images. `Desktop` bugs get desktop images only; `Mobile` bugs get mobile images only.
 
-Put the measured numbers in the label, e.g. `'Card height 520px – Figma 580px'`. `capture.mjs` takes the shots in parallel tabs and checks each one: open only the shots it prints as `CHECK` (a mark or label falls outside the shot) or `FAIL`, fix their script, and re-run just those. Don't open the `ok` shots. Pair each staging shot with the matching Figma section image; crop that with `png_tools.py crop` if the section image covers more than one area.
+Put the measured numbers in the label, e.g. `'Card height 520px – Figma 580px'`. `capture.mjs` takes the shots in parallel tabs and checks each one: open only the shots it prints as `CHECK` or `FAIL`, fix their script, and re-run just those. Don't open the `ok` shots. Pair each staging shot with the matching Figma section image; crop that with `png_tools.py crop` if the section image covers more than one area.
 
 **Mark the Figma image too, like the staging shot.** Every Figma image that goes into Notion gets a red box around the same element (or area) and a label with the Figma value, e.g. `Card 320×400px`, `Bottom padding 80px`, `Raleway SemiBold 18px`, `WhatsApp button 48×48px`. Add it as a shot in the same spec (it runs in parallel with the staging shots): `{"key":"<bug>_m","figma":{"image":"<abs path to the cropped Figma PNG>","boxes":[{"x":16,"y":216,"w":320,"h":400,"label":"Card 320×400px"}]}}`. x/y/w/h are the element's Figma position **relative to that image** (from `get_metadata`: node x/y minus the crop's top-left); set `"scale"` when the image isn't 1 image px per Figma px. For a spacing bug, box the gap itself. Upload the output `figma_<key>.png`, not the plain crop.
 
@@ -37,11 +37,14 @@ Responsive visual mismatches: mark the affected element with `__mark` and includ
      - Notion can only sort by an existing column. If the database has no created-time column, add one with `notion-update-data-source` → `ADD COLUMN "Created time" CREATED_TIME` (visible, not hidden), then `SORT BY "Created time" ASC`.
      - `SHOW` in `notion-update-view` replaces the whole list of visible columns. List every existing column, plus the new one.
    - Create the pages in the order of the bug list, so they read top to bottom the same way.
-2. Create **all** bug pages in ONE `notion-create-pages` call (pages array in bug-list order; properties only).
-   - **Staging URL column** (`Page URL`, or `Page` in older databases) = the staging URL, exactly as the user gave it (the same URL for Desktop, Mobile and Both bugs). Don't add the section.
-   - **`Figma` column = the exact Figma frame name** (the root node's `name` from `get_metadata`, copied character for character). Use the desktop frame's name for Desktop and Both bugs, and the mobile frame's name for Mobile bugs. If `get_metadata` is too large to read the name, ask the user for the frame name. Skip this if the database has no `Figma` column.
-3. Upload the images (a `Both` entry has 4: staging desktop, staging mobile, Figma desktop, Figma mobile). Make all `notion-create-file-upload` calls in parallel in one message, one per image (each upload attaches only once, so reused Figma images need their own upload). Write a manifest with lines `upload_url token file`, then run `bash scripts/notion_upload.sh manifest.txt`. Each upload URL works once; re-running gives 401, so check the first run's output.
-4. Set every page body with `notion-update-page` → `replace_content` (all calls in parallel in one message), using **exactly this format**: Actual first, then Expected. No Severity line, no Links section.
+**Fast order (3 rounds, the result is the same):** upload the images first, then create every page with its properties AND body in ONE call. Never create the pages and fill the bodies in separate rounds. Run the duplicate check (`notion-query-data-sources` on the staging URL) in round 1 together with the Figma calls.
+2. **Round A:** all `notion-create-file-upload` calls in ONE message, one per image (a `Both` entry has 4: staging desktop, staging mobile, Figma desktop, Figma mobile). Each upload attaches only once, so a reused Figma image needs its own upload.
+3. **Round B:** write the manifest in the **short form**, one line per image: `<token> <file>`. The token is the authorization value without "Bearer "; the script reads the upload URL from the token. Then run `bash scripts/notion_upload.sh manifest.txt` (uploads run in parallel). Each upload works once, and re-running gives 401, so check the first run's output.
+   - **Columns:**
+     - **Staging URL column** (`Page URL`, or `Page` in older databases) = the staging URL, exactly as the user gave it (the same URL for Desktop, Mobile and Both bugs). Don't add the section.
+     - **`Figma` column = the exact Figma frame name** (the root node's `name` from `get_metadata`, copied character for character). Use the desktop frame's name for Desktop and Both bugs, and the mobile frame's name for Mobile bugs. Skip this if the database has no `Figma` column.
+4. **Round C:** create **all** bug pages in ONE `notion-create-pages` call. Put the pages array in bug-list order, and give each page its properties AND its `content` (the body below, with the `file-upload://` ids from round B).
+   Page body (the `content`), **exactly this format**: Actual first, then Expected. No Severity line, no Links section.
    ```
    ### Actual (Staging)
    - <what is wrong, short>
